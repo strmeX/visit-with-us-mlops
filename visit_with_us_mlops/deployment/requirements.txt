@@ -1,0 +1,8 @@
+# === CELL 13: Deployment dependencies (pinned to match training) ===
+streamlit
+pandas
+scikit-learn==1.5.2
+lightgbm==4.5.0
+xgboost==2.1.2
+joblib
+huggingface_hub

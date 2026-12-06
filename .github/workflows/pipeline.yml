@@ -1,0 +1,70 @@
+name: Visit with Us MLOps Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  register-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install Pipeline Dependencies
+        run: pip install -r visit_with_us_mlops/requirements.txt
+      - name: Register Raw Dataset on Hugging Face Hub
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python visit_with_us_mlops/model_building/data_register.py
+
+  data-prep:
+    needs: register-dataset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install Pipeline Dependencies
+        run: pip install -r visit_with_us_mlops/requirements.txt
+      - name: Run Data Preparation
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python visit_with_us_mlops/model_building/prep.py
+
+  model-training:
+    needs: data-prep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install Pipeline Dependencies
+        run: pip install -r visit_with_us_mlops/requirements.txt
+      - name: Start MLflow Server
+        run: |
+          nohup mlflow ui --host 0.0.0.0 --port 5000 > mlflow.log 2>&1 &
+          for i in $(seq 1 30); do curl -s http://localhost:5000 > /dev/null && break; sleep 2; done
+      - name: Train, Track & Register Best Model
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python visit_with_us_mlops/model_building/train.py
+
+  deploy-validation:
+    needs: [register-dataset, data-prep, model-training]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Streamlit App Docker Image
+        run: docker build -t visit-with-us-wellness-app visit_with_us_mlops/deployment
+      - name: Verify Deployment Artifacts
+        run: |
+          test -f visit_with_us_mlops/deployment/app.py
+          test -f visit_with_us_mlops/deployment/Dockerfile
+          test -f visit_with_us_mlops/deployment/requirements.txt
+          echo "Docker image built and deployment artifacts verified successfully."
